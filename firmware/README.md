@@ -1,41 +1,59 @@
-# ESP32 Firmware
+# ESP32 Firmware — Gas Identifier
 
-> ⚠️ **TODO:** The ESP32 firmware sketch (`.ino` / PlatformIO project) has not
-> been added to this repository yet. Add it here (for example
-> `firmware/esp32_gas_detection/esp32_gas_detection.ino`) along with wiring
-> photos and a circuit diagram.
+`esp32_gas_identifier.ino` reads the MQ2/MQ3/MQ135 sensor array and streams
+one labelled line per second over USB Serial and Bluetooth Serial (SPP), in
+the exact format the Python tools in this repository parse:
 
-## Expected behaviour of the firmware
+```
+MQ2:905, MQ3:715, MQ135:221 => NORMAL
+```
 
-1. Read the three gas sensors through the ESP32 ADC (12-bit, values 0–4095):
-   - **MQ2** — combustible gas / LPG / smoke
-   - **MQ3** — alcohol vapour
-   - **MQ135** — air quality / CO2 / NH3
-2. Stream one line per reading over Bluetooth serial (SPP) — and/or USB
-   serial — in exactly this format, which the Python tools parse:
+Baud rate: **115200** (matches `app/main.py` and `tools/serial_monitor.py`
+defaults; keep both sides the same).
 
-   ```
-   MQ2:905, MQ3:715, MQ135:221 => NORMAL
-   ```
+> **Preliminary label:** the label in the stream comes from simple
+> per-sensor thresholds in the sketch. It is a preliminary on-device guess
+> (and a convenient ground-truth tag while collecting the dataset under
+> controlled exposure). **Final classification is done by the trained ML
+> model** (Random Forest) in `app/main.py`. On-device TinyML inference is
+> the project roadmap, not this sketch.
 
-   The text after `=>` is the ground-truth label for dataset collection
-   (`NORMAL`, `LPG`, `CO2`, or `ALCOHOL`). During data collection this label
-   is set according to the gas the sensors are exposed to.
-3. Baud rate: match the Python side (`SERIAL_BAUD`, default 115200 for the
-   dashboard/monitor; the dataset collector originally used 9600 — keep both
-   sides the same).
+## Flashing
 
-## Wiring (to be filled in)
+1. Install the Arduino IDE and the ESP32 board package
+   (Boards Manager → "esp32" by Espressif).
+2. Open `esp32_gas_identifier.ino`, select your ESP32 board and COM port.
+3. Upload. Open Serial Monitor at 115200 baud — after the 60-second sensor
+   warm-up you should see one reading line per second.
+4. For Bluetooth: pair with the device named **ESP32-Gas-Identifier**, note
+   its outgoing COM port, and point the Python side at it
+   (`SERIAL_PORT=COMx python app/main.py`).
+
+> BluetoothSerial (classic SPP) requires an **original ESP32**. ESP32-S3 /
+> ESP32-C3 don't support classic Bluetooth — set `USE_BLUETOOTH` to `0` in
+> the sketch and use USB serial (or move to BLE/Wi-Fi).
+
+## Wiring
 
 | Sensor | VCC | GND | Analog out → ESP32 pin |
 |--------|-----|-----|------------------------|
-| MQ2    | 5V  | GND | TODO (e.g. GPIO34)     |
-| MQ3    | 5V  | GND | TODO (e.g. GPIO35)     |
-| MQ135  | 5V  | GND | TODO (e.g. GPIO32)     |
+| MQ2    | 5V  | GND | GPIO34 (via voltage divider) |
+| MQ3    | 5V  | GND | GPIO35 (via voltage divider) |
+| MQ135  | 5V  | GND | GPIO32 (via voltage divider) |
 
-Notes to add with the sketch:
+Pins are configurable at the top of the sketch (`MQ2_PIN`, `MQ3_PIN`,
+`MQ135_PIN`). GPIO34/35 are input-only ADC1 pins — fine for analog reads
+and free of ADC2/Wi-Fi conflicts.
 
-- MQ sensors need a warm-up / burn-in period before readings stabilise.
-- MQ modules output up to 5V; the ESP32 ADC pins are 3.3V — use a voltage
-  divider on each analog output and note the divider values here.
-- Photos of the setup and a circuit diagram.
+### Important notes
+
+- **Voltage divider required:** MQ modules run at 5V and their analog
+  output can reach ~5V; ESP32 ADC pins are **3.3V max**. Put a divider
+  (e.g. 10kΩ / 20kΩ) between each sensor's analog out and the ESP32 pin.
+- **Warm-up / burn-in:** MQ sensors drift until the heater stabilises. The
+  sketch waits 60 s before streaming; a brand-new sensor needs 24–48 hours
+  of powered burn-in for stable readings.
+- **Thresholds are tunable:** the preliminary-label thresholds
+  (`MQ2_LPG_THRESHOLD` etc.) were chosen from this repo's dataset averages.
+  Retune them if your divider ratio or sensors differ.
+- TODO: add wiring diagram and setup photos.
